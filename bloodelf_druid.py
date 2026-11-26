@@ -7,9 +7,11 @@ BLOODELF_RACE_BIT = 512  # Bit correspondiente a la raza Elfo de Sangre (2^9)
 # Spells raciales representativos de Elfo de Sangre en 3.3.5a:
 # - 28730: Torrente Arcano (Mana)
 TARGET_RACIAL_SPELLS = {28730}
+# Skills de arma que el Elfo de Sangre Druida no recibe sin una fila válida en SkillRaceClassInfo
+WEAPON_SKILLS = {54, 173, 136, 160, 473, 229, 162}
 
 def patch_char_base_info(filename="CharBaseInfo.dbc", race=10, class_id=11):
-    print("=== 1/3: Procesando CharBaseInfo.dbc ===")
+    print("=== 1/4: Procesando CharBaseInfo.dbc ===")
     if not os.path.exists(filename):
         print(f"[!] Archivo no encontrado: {filename}\n")
         return
@@ -40,7 +42,7 @@ def patch_char_base_info(filename="CharBaseInfo.dbc", race=10, class_id=11):
 
 
 def patch_char_start_outfit(filename="CharStartOutfit.dbc", target_race=10, target_class=11, source_race=6):
-    print("=== 2/3: Procesando CharStartOutfit.dbc ===")
+    print("=== 2/4: Procesando CharStartOutfit.dbc ===")
     if not os.path.exists(filename):
         print(f"[!] Archivo no encontrado: {filename}\n")
         return
@@ -100,7 +102,7 @@ def patch_char_start_outfit(filename="CharStartOutfit.dbc", target_race=10, targ
 
 
 def patch_skill_line_ability(filename="SkillLineAbility.dbc"):
-    print("=== 3/3: Procesando SkillLineAbility.dbc ===")
+    print("=== 3/4: Procesando SkillLineAbility.dbc ===")
     if not os.path.exists(filename):
         print(f"[!] Archivo no encontrado: {filename}\n")
         return
@@ -133,10 +135,61 @@ def patch_skill_line_ability(filename="SkillLineAbility.dbc"):
     else:
         print("[-] OMITIDO: Las raciales específicas ya están configuradas para Druida.\n")
 
+def patch_skill_race_class_info(filename="SkillRaceClassInfo.dbc"):
+    print("=== 4/4: Procesando SkillRaceClassInfo.dbc ===")
+    if not os.path.exists(filename):
+        print(f"[!] Archivo no encontrado: {filename}\n")
+        return
+
+    with open(filename, "rb") as f:
+        data = bytearray(f.read())
+
+    magic, record_count, field_count, record_size, string_block_size = struct.unpack("<4sIIII", data[:20])
+    records_start = 20
+
+    patched = 0
+
+    for skill in sorted(WEAPON_SKILLS):
+        valid = False
+        candidate = None
+
+        for i in range(record_count):
+            off = records_start + (i * record_size)
+            s, race_mask, class_mask = struct.unpack_from("<III", data, off + 4)
+
+            if s != skill or not (class_mask == 0 or class_mask & DRUID_CLASS_BIT):
+                continue
+
+            # Ya existe una fila que permite al Elfo de Sangre Druida esta skill
+            if race_mask == 0 or race_mask & BLOODELF_RACE_BIT:
+                valid = True
+                break
+
+            # Solo se modifican filas exclusivas de druida, nunca filas de todas las clases
+            if class_mask != 0 and candidate is None:
+                candidate = (off, race_mask)
+
+        if valid:
+            print(f"[-] OMITIDO: La skill {skill} ya es válida para Elfo de Sangre Druida.")
+        elif candidate:
+            off, race_mask = candidate
+            struct.pack_into("<I", data, off + 8, race_mask | BLOODELF_RACE_BIT)
+            patched += 1
+            print(f"[+] Skill {skill}: RaceMask {race_mask} -> {race_mask | BLOODELF_RACE_BIT}")
+        else:
+            print(f"[!] No se encontró ninguna fila de druida para la skill {skill}.")
+
+    if patched > 0:
+        with open(filename, "wb") as f:
+            f.write(data)
+        print(f"\n[+] ÉXITO: Se habilitaron {patched} skills de arma para Elfo de Sangre Druida.\n")
+    else:
+        print("\n[-] OMITIDO: No hubo cambios en SkillRaceClassInfo.dbc.\n")
 
 if __name__ == "__main__":
     print("=== APLICANDO PARCHES BINARIOS A DBCs (ELFO DE SANGRE DRUIDA) ===\n")
     patch_char_base_info()
     patch_char_start_outfit()
     patch_skill_line_ability()
+    patch_skill_race_class_info()
     print("=== PROCESO COMPLETADO ===")
